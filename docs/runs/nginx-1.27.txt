@@ -1,21 +1,16 @@
-downsync 0.1.0  target https://127.0.0.1:9443/
-scope: lab-scope.txt (in scope via '127.0.0.1')
-protocols: h1 ok (200 in 0.01s), h2 ok (200 in 0.01s), h3 ok (200 in 0.01s)
+downsync v0.2.0  request smuggling over HTTP/1.1, HTTP/2 and HTTP/3
+[SAFE] https://127.0.0.1:9443/  h1/h2/h3 checked, nothing got through
+  probe        h1        h2        h3        
+  cl-mismatch            blocked   blocked   
+  cl-split               blocked   blocked   
+  te-header              ok        ok        
+  te-upper               blocked   blocked   
+  te-space               blocked   blocked   
+  crlf-value             blocked   blocked   
+  crlf-name              blocked   blocked   
+  crlf-path              blocked   blocked   
+  te-trailer             blocked   ok        
+  cl-trailer             blocked   ok        
+  h1-cl-te     blocked   
+  h1-te-cl     blocked   
 
-probe        h1              h2              h3
-cl-mismatch                  rejected        rejected
-cl-split                     rejected        rejected
-te-header                    clean           clean
-te-upper                     rejected        rejected
-te-space                     rejected        rejected
-crlf-value                   rejected        rejected
-crlf-name                    rejected        rejected
-crlf-path                    rejected        rejected
-te-trailer                   rejected        clean
-cl-trailer                   rejected        clean
-h1-cl-te     rejected
-h1-te-cl     rejected
-
-no desync signals.
-  differential te-trailer: h2 rejected, h3 clean
-  differential cl-trailer: h2 rejected, h3 clean

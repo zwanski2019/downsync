@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 (2026-12-22)
+
+Easier to pick up.
+
+- Just pass the URL: `downsync https://target -s scope.txt`. Lists with `-l FILE` or a pipe.
+- One coloured verdict line per target: `[VULN]`, `[SAFE]`, `[CHECK]`, `[SKIP]`. Grid of probes x protocols under it.
+- Short flags (`-s -p -t -o -l -v`), `--md` evidence, `--silent`, `--no-color`, `NO_COLOR` / `FORCE_COLOR`.
+- An out-of-scope URL in a list is skipped, the rest still run.
+- Shorter README with a demo image; the detail moved to `docs/how-it-works.md`.
+- 5 new CLI tests (24 total).
+
 ## 0.1.0 (2026-12-22)
 
 First release.

@@ -1,4 +1,10 @@
-"""downsync command line."""
+"""downsync command line.
+
+downsync https://target.example -s scope.txt          scan one URL
+downsync -l urls.txt -s scope.txt                      scan a list
+cat urls.txt | downsync -s scope.txt                   scan from a pipe
+downsync demo                                          try it on a local lab
+"""
 
 from __future__ import annotations
 
@@ -9,73 +15,148 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .engine import PROTOCOLS, Config, Target, scan
+from .engine import PROTOCOLS, Config, Report, Target, scan
 from .probes import BY_ID, PROBES
-from .report import markdown, text
+from .report import markdown
 from .scope import Scope, ScopeError
+from .ui import Painter, banner, details, grid, tag, verdict_line
+
+COMMANDS = {"scan", "demo", "lab", "probes", "check", "mcp"}
+
+EXAMPLES = """examples:
+  downsync https://www.target.com -s scope.txt          scan one URL (HTTP/1.1 + 2 + 3)
+  cat urls.txt | downsync -s scope.txt -o out.json       scan a list, save JSON
+  downsync https://api.target.com/v1 -s scope.txt -p h3  HTTP/3 only
+  downsync demo                                          see it work on a local lab
+
+scope file: one host, *.wildcard or CIDR per line, !host to exclude.
+other commands: demo, lab, probes, check, mcp   (downsync <command> -h)
+only scan targets you are allowed to test."""
 
 
 def _csv(value: str | None) -> list[str] | None:
     return [v.strip() for v in value.split(",") if v.strip()] if value else None
 
 
-def _scan_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--protocols", default="h1,h2,h3", help="comma list of h1,h2,h3 (default all)")
-    p.add_argument("--probes", help="comma list of probe ids (default all, see `downsync probes`)")
-    p.add_argument("--timeout", type=float, default=8.0, help="seconds before a request counts as stalled")
-    p.add_argument("--confirm", type=int, default=2, help="extra repeats a signal must survive (default 2)")
-    p.add_argument("--delay", type=float, default=0.5, help="seconds between requests (raised by scope rate limits)")
-    p.add_argument("--json", metavar="FILE", help="write the full report as JSON")
-    p.add_argument("--evidence", metavar="FILE", help="write a markdown evidence block for your report")
-    p.add_argument(
-        "--verify-tls", action="store_true", help="verify certificates (off by default, as in most scanners)"
-    )
-
-
-def _config(a: argparse.Namespace) -> Config:
-    return Config(
-        timeout=a.timeout,
-        confirm=a.confirm,
-        delay=a.delay,
-        verify_tls=a.verify_tls,
-        connect_host=getattr(a, "connect", None),
-    )
-
-
 def _validate(a: argparse.Namespace) -> tuple[list[str], list[str] | None]:
     protos = _csv(a.protocols) or list(PROTOCOLS)
-    bad = [p for p in protos if p not in PROTOCOLS]
+    bad = [x for x in protos if x not in PROTOCOLS]
     if bad:
-        raise SystemExit(f"downsync: unknown protocol(s): {', '.join(bad)}")
+        raise SystemExit(f"downsync: unknown protocol(s): {', '.join(bad)} (use h1,h2,h3)")
     probes = _csv(a.probes)
-    unknown = [p for p in probes or [] if p not in BY_ID]
+    unknown = [x for x in probes or [] if x not in BY_ID]
     if unknown:
         raise SystemExit(f"downsync: unknown probe(s): {', '.join(unknown)} (see `downsync probes`)")
     return protos, probes
 
 
-def _progress(r) -> None:
-    print(f"  {r.protocol}  {r.probe:<12} {r.verdict}", file=sys.stderr, flush=True)
+def _scan_flags(p: argparse.ArgumentParser) -> None:
+    p.add_argument("-p", "--protocols", default="h1,h2,h3", metavar="LIST", help="h1,h2,h3 (default: all three)")
+    p.add_argument("--probes", metavar="LIST", help="only these probe ids (see `downsync probes`)")
+    p.add_argument("-t", "--timeout", type=float, default=8.0, metavar="SEC", help="stall timeout (default 8)")
+    p.add_argument("--confirm", type=int, default=2, metavar="N", help="repeats a hit must survive (default 2)")
+    p.add_argument("--delay", type=float, default=0.5, metavar="SEC", help="pause between requests (default 0.5)")
+    p.add_argument("-o", "--json", metavar="FILE", help="write results as JSON")
+    p.add_argument("--md", "--evidence", dest="evidence", metavar="FILE", help="write a markdown evidence block")
+    p.add_argument("-v", "--verbose", action="store_true", help="show the per-probe grid for every target")
+    p.add_argument("--silent", action="store_true", help="only print verdict lines")
+    p.add_argument("--no-color", action="store_true", help="plain output")
+    p.add_argument("--verify-tls", action="store_true", help="verify certificates (off by default)")
 
 
-def _finish(rep, a: argparse.Namespace) -> int:
-    print(text(rep))
+class _Progress:
+    """One self-erasing status line on stderr, only when stderr is a terminal."""
+
+    def __init__(self, enabled: bool):
+        self.on = enabled and sys.stderr.isatty()
+
+    def __call__(self, text: str) -> None:
+        if self.on:
+            sys.stderr.write("\r\033[2K" + text[:100])
+            sys.stderr.flush()
+
+    def clear(self) -> None:
+        if self.on:
+            sys.stderr.write("\r\033[2K")
+            sys.stderr.flush()
+
+
+def _targets(a: argparse.Namespace) -> list[str]:
+    lines = list(a.urls or [])
+    if a.list:
+        lines += Path(a.list).read_text().splitlines()
+    if not lines and not sys.stdin.isatty():
+        lines += sys.stdin.read().splitlines()
+    urls = []
+    for line in lines:
+        line = line.split("#", 1)[0].strip() if line.lstrip().startswith("#") else line.strip()
+        if line:
+            urls.append(line.split()[0])
+    return urls
+
+
+def _print_target(p: Painter, rep: Report, show_grid: bool) -> None:
+    print(verdict_line(p, rep), flush=True)
+    if show_grid and any(v.startswith("ok") for v in rep.protocols.values()):
+        print(grid(p, rep))
+        extra = details(p, rep)
+        if extra:
+            print(extra)
+        print()
+
+
+def _write(reports: list[Report], a: argparse.Namespace, many: bool = False) -> None:
     if a.json:
-        Path(a.json).write_text(json.dumps(rep.to_dict(), indent=2))
+        data = [r.to_dict() for r in reports]
+        Path(a.json).write_text(json.dumps(data if many else (data[0] if data else {}), indent=2))
     if a.evidence:
-        Path(a.evidence).write_text(markdown(rep))
-    return 3 if rep.findings() else 0
+        Path(a.evidence).write_text("\n\n".join(markdown(r) for r in reports if r.findings()) or "No findings.\n")
 
 
 def cmd_scan(a: argparse.Namespace) -> int:
     protos, probes = _validate(a)
+    p = Painter(False if a.no_color else None)
     try:
         scope = Scope.discover(a.scope)
-        rep = asyncio.run(scan(a.url, scope, _config(a), probes, protos, None if a.quiet else _progress))
-    except (ScopeError, ValueError) as exc:
+    except ScopeError as exc:
         print(f"downsync: {exc}", file=sys.stderr)
         return 2
-    return _finish(rep, a)
+    targets = _targets(a)
+    if not targets:
+        print(
+            "downsync: no target. Try: downsync https://target.example -s scope.txt  (or `downsync -h`)",
+            file=sys.stderr,
+        )
+        return 2
+    if not a.silent:
+        print(banner(p), file=sys.stderr)
+    prog = _Progress(not a.silent)
+    show_grid = a.verbose or (len(targets) == 1 and not a.silent)
+    reports, found = [], False
+    for url in targets:
+
+        def progress(r, url=url):
+            prog(f"  {url}  {r.protocol} {r.probe}: {r.verdict}")
+
+        try:
+            cfg = Config(
+                timeout=a.timeout, confirm=a.confirm, delay=a.delay, verify_tls=a.verify_tls, connect_host=a.connect
+            )
+            rep = asyncio.run(scan(url, scope, cfg, probes, protos, progress))
+        except ScopeError as exc:
+            prog.clear()
+            print(f"{tag(p, 'skip')} {url}  " + p(str(exc), "grey"))
+            continue
+        except ValueError as exc:
+            prog.clear()
+            print(f"{tag(p, 'skip')} {url}  " + p(str(exc), "grey"))
+            continue
+        prog.clear()
+        _print_target(p, rep, show_grid)
+        reports.append(rep)
+        found = found or bool(rep.findings())
+    _write(reports, a, many=len(targets) > 1)
+    return 3 if found else 0
 
 
 def cmd_check(a: argparse.Namespace) -> int:
@@ -89,11 +170,11 @@ def cmd_check(a: argparse.Namespace) -> int:
 
 
 def cmd_probes(a: argparse.Namespace) -> int:
-    for p in PROBES:
-        flag = "  [gated]" if p.risky else ""
-        print(f"{p.id:<12} {'/'.join(p.protocols):<6} {p.title}{flag}")
+    for pr in PROBES:
+        flag = "  [gated]" if pr.risky else ""
+        print(f"{pr.id:<12} {'/'.join(pr.protocols):<6} {pr.title}{flag}")
         if a.verbose:
-            print(f"{'':19}{p.why}\n")
+            print(f"{'':19}{pr.why}\n")
     return 0
 
 
@@ -101,12 +182,10 @@ def cmd_lab(a: argparse.Namespace) -> int:
     from .lab.edge import PROFILES, start
 
     async def run() -> None:
-        lab, close = await start(a.profile, a.host, a.port, a.backend_port, a.prefer)
+        _, close = await start(a.profile, a.host, a.port, a.backend_port, a.prefer)
         print(f"downsync lab '{a.profile}' on https://{a.host}:{a.port}/ (TCP: HTTP/1.1 + HTTP/2, UDP: HTTP/3)")
-        print(f"  modes: {PROFILES[a.profile]}   back-end: {a.host}:{a.backend_port} prefers {a.prefer.upper()}")
-        print(
-            f"  scan it:  echo {a.host} > lab-scope.txt && downsync scan https://{a.host}:{a.port}/ --scope lab-scope.txt"
-        )
+        print(f"  modes: {PROFILES[a.profile]}   back-end: {a.host}:{a.backend_port} trusts {a.prefer.upper()}")
+        print(f"  scan it:  echo {a.host} > lab.txt && downsync https://{a.host}:{a.port}/ -s lab.txt")
         try:
             await asyncio.Event().wait()
         finally:
@@ -127,6 +206,11 @@ def cmd_demo(a: argparse.Namespace) -> int:
     from .lab.edge import start
 
     protos, probes = _validate(a)
+    p = Painter(False if a.no_color else None)
+    prog = _Progress(not a.silent)
+    if not a.silent:
+        print(banner(p), file=sys.stderr)
+        print(p(f"  lab profile '{a.profile}' on 127.0.0.1:{a.port}, takes a minute or two", "grey"), file=sys.stderr)
 
     async def run():
         _, close = await start(a.profile, "127.0.0.1", a.port, a.backend_port, a.prefer)
@@ -138,7 +222,7 @@ def cmd_demo(a: argparse.Namespace) -> int:
                 cfg,
                 probes,
                 protos,
-                None if a.quiet else _progress,
+                lambda r: prog(f"  {r.protocol} {r.probe}: {r.verdict}"),
             )
         finally:
             await close()
@@ -148,7 +232,10 @@ def cmd_demo(a: argparse.Namespace) -> int:
     except OSError as exc:
         print(f"downsync demo: {exc} (pick other ports with --port / --backend-port)", file=sys.stderr)
         return 2
-    return _finish(rep, a)
+    prog.clear()
+    _print_target(p, rep, not a.silent)
+    _write([rep], a)
+    return 3 if rep.findings() else 0
 
 
 def cmd_mcp(_: argparse.Namespace) -> int:
@@ -161,54 +248,63 @@ def cmd_mcp(_: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="downsync",
-        description="Protocol-differential request smuggling scanner: runs the same desync probes over "
-        "HTTP/1.1, HTTP/2 and HTTP/3 and shows which path lets them through.",
+        usage="downsync [URL ...] [-l FILE] [-s SCOPE] [options]\n       downsync {demo,lab,probes,check,mcp} ...",
+        description="Find HTTP request smuggling over HTTP/1.1, HTTP/2 and HTTP/3, and see which one lets it through.",
+        epilog=EXAMPLES,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("--version", action="version", version=f"downsync {__version__}")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub = ap.add_subparsers(dest="cmd", title="commands", metavar="<command>")
 
-    s = sub.add_parser("scan", help="scan one in-scope URL")
-    s.add_argument("url")
-    s.add_argument("--scope", help="scope file (host, *.wildcard, CIDR per line; !excludes) or huntleash policy")
-    s.add_argument(
-        "--connect", metavar="HOST", help="connect to this IP/host, keep the URL's host for SNI and :authority"
+    s = sub.add_parser(
+        "scan",
+        help="scan URLs (default: just pass the URL)",
+        epilog=EXAMPLES,
+        usage="downsync [URL ...] [-l FILE] [-s SCOPE] [options]",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    s.add_argument("-q", "--quiet", action="store_true")
-    _scan_args(s)
+    s.add_argument("urls", nargs="*", metavar="URL")
+    s.add_argument("-l", "--list", metavar="FILE", help="file with one URL per line")
+    s.add_argument(
+        "-s", "--scope", metavar="FILE", help="scope file or huntleash policy (required unless DOWNSYNC_SCOPE is set)"
+    )
+    s.add_argument("--connect", metavar="IP", help="send to this IP, keep the URL's host for SNI and :authority")
+    _scan_flags(s)
     s.set_defaults(func=cmd_scan)
 
-    c = sub.add_parser("check", help="is this URL in scope?")
-    c.add_argument("url")
-    c.add_argument("--scope")
-    c.set_defaults(func=cmd_check)
-
-    p = sub.add_parser("probes", help="list probes")
-    p.add_argument("-v", "--verbose", action="store_true")
-    p.set_defaults(func=cmd_probes)
-
-    for name, fn, hlp in (
-        ("lab", cmd_lab, "run the local desync lab"),
-        ("demo", cmd_demo, "start the lab and scan it (127.0.0.1 only)"),
-    ):
-        lp = sub.add_parser(name, help=hlp)
+    d = sub.add_parser("demo", help="start a local lab and scan it (127.0.0.1 only)")
+    lab = sub.add_parser("lab", help="run the local lab for your own testing")
+    for lp in (d, lab):
         lp.add_argument("--profile", default="edge", choices=["edge", "classic", "teCL", "secure", "leaky"])
         lp.add_argument("--port", type=int, default=8443)
         lp.add_argument("--backend-port", type=int, default=18080)
         lp.add_argument("--prefer", default="te", choices=["te", "cl"], help="which header the back-end trusts")
-        if name == "lab":
-            lp.add_argument("--host", default="127.0.0.1")
-        else:
-            lp.add_argument("-q", "--quiet", action="store_true")
-            _scan_args(lp)
-            lp.set_defaults(timeout=6.0, confirm=1)
-        lp.set_defaults(func=fn)
+    lab.add_argument("--host", default="127.0.0.1")
+    lab.set_defaults(func=cmd_lab)
+    _scan_flags(d)
+    d.set_defaults(func=cmd_demo, timeout=6.0, confirm=1)
 
-    m = sub.add_parser("mcp", help="run the MCP server (stdio)")
+    pr = sub.add_parser("probes", help="list the probes")
+    pr.add_argument("-v", "--verbose", action="store_true")
+    pr.set_defaults(func=cmd_probes)
+
+    c = sub.add_parser("check", help="is a URL in scope?")
+    c.add_argument("url")
+    c.add_argument("-s", "--scope", metavar="FILE")
+    c.set_defaults(func=cmd_check)
+
+    m = sub.add_parser("mcp", help="run the MCP server (stdio) for AI agents")
     m.set_defaults(func=cmd_mcp)
     return ap
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv and sys.stdin.isatty():
+        build_parser().print_help()
+        return 0
+    if not argv or (argv[0] not in COMMANDS and argv[0] not in ("-h", "--help", "--version")):
+        argv = ["scan", *argv]
     a = build_parser().parse_args(argv)
     return a.func(a)
 

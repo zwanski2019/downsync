@@ -8,7 +8,7 @@ python -m downsync.lab.origin --port 18080 --certs ./certs        # lenient orig
 docker run --rm -d --name ds-nginx --network host \
   -v "$PWD/nginx.conf:/etc/nginx/nginx.conf:ro" -v "$PWD/certs:/certs:ro" nginx:1.27
 echo 127.0.0.1 > scope.txt
-downsync scan https://127.0.0.1:9443/ --scope scope.txt --timeout 6
+downsync https://127.0.0.1:9443/ -s scope.txt -t 6
 ```
 
 Result: no desync on any protocol. One differential: nginx's HTTP/2 path closes the

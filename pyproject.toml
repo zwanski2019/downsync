@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "downsync"
-version = "0.1.0"
+version = "0.2.0"
 description = "Protocol-differential HTTP request smuggling scanner: same desync probes over HTTP/1.1, HTTP/2 and HTTP/3, scope-guarded, with an MCP server."
 readme = "README.md"
 license = "MIT"

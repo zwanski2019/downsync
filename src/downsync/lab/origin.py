@@ -1,6 +1,6 @@
 """Run only the lab back-end, to put a real proxy (nginx, HAProxy, Envoy...) in front of it.
 
-    python -m downsync.lab.origin [--port 18080] [--prefer te|cl] [--certs DIR]
+python -m downsync.lab.origin [--port 18080] [--prefer te|cl] [--certs DIR]
 """
 
 from __future__ import annotations

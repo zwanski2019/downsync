@@ -69,5 +69,5 @@ def markdown(rep: Report) -> str:
             "|---|---|---|",
         ]
         md += [f"| {i + 1} | {a.valid} | {a.invalid} |" for i, a in enumerate(r.attempts)]
-        md += ["", f"Reproduce: `downsync scan {rep.target} --protocols {r.protocol} --probes {r.probe}`", ""]
+        md += ["", f"Reproduce: `downsync {rep.target} -s scope.txt -p {r.protocol} --probes {r.probe}`", ""]
     return "\n".join(md)

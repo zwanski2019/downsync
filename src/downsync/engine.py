@@ -254,6 +254,18 @@ async def scan(
     v = scope.check(target.url)
     if v.rate_limit_rps:
         cfg.delay = max(cfg.delay, 1.0 / v.rate_limit_rps)
+    loop = asyncio.get_running_loop()
+    default = loop.get_exception_handler()
+
+    def quiet(lp, ctx):  # aioquic leaves a ConnectionError future behind when UDP is refused
+        if isinstance(ctx.get("exception"), ConnectionError):
+            return
+        if default:
+            default(lp, ctx)
+        else:
+            lp.default_exception_handler(ctx)
+
+    loop.set_exception_handler(quiet)
     rep = await Scanner(target, cfg).scan(probes, list(protocols or PROTOCOLS), progress)
     rep.scope = why
     return rep

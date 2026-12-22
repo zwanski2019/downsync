@@ -24,8 +24,10 @@ def test_scan_refuses_out_of_scope_before_any_packet(tmp_path, capsys, monkeypat
     monkeypatch.setattr(eng.Scanner, "send", lambda *a, **k: sent.append(a))
     scope = tmp_path / "scope.txt"
     scope.write_text("*.target.example\n")
-    assert main(["scan", "https://evil.example/", "--scope", str(scope)]) == 2
-    assert "out of scope" in capsys.readouterr().err
+    # bare URL, no "scan" subcommand: that is the default now
+    assert main(["https://evil.example/", "-s", str(scope), "--no-color"]) == 0
+    out = capsys.readouterr().out
+    assert "[SKIP] https://evil.example/" in out and "out of scope" in out
     assert sent == []
 
 
@@ -66,3 +68,98 @@ def test_stall_classification():
     assert s._slow(ok, Outcome("response", 5.0, 502))
     assert not s._slow(ok, Outcome("response", 0.05, 200))
     assert not s._slow(Outcome("response", 1.0, 504), Outcome("response", 1.0, 504))
+
+
+def _scope(tmp_path, text="*.target.example\n"):
+    f = tmp_path / "scope.txt"
+    f.write_text(text)
+    return str(f)
+
+
+def test_targets_from_list_file_and_stdin(tmp_path, capsys, monkeypatch):
+    import io
+
+    import downsync.engine as eng
+
+    monkeypatch.setattr(eng.Scanner, "send", lambda *a, **k: None)
+    urls = tmp_path / "urls.txt"
+    urls.write_text("https://a.evil.example/\n# comment\nhttps://b.evil.example/\n")
+    assert main(["-l", str(urls), "-s", _scope(tmp_path), "--silent"]) == 0
+    out = capsys.readouterr().out
+    assert out.count("[SKIP]") == 2 and "comment" not in out
+
+    class FakeStdin(io.StringIO):
+        def isatty(self):
+            return False
+
+    monkeypatch.setattr("sys.stdin", FakeStdin("https://c.evil.example/\n"))
+    assert main(["-s", _scope(tmp_path), "--silent"]) == 0
+    assert "[SKIP] https://c.evil.example/" in capsys.readouterr().out
+
+
+def test_no_target_is_a_clear_error(tmp_path, capsys, monkeypatch):
+    import io
+
+    class FakeStdin(io.StringIO):
+        def isatty(self):
+            return False
+
+    monkeypatch.setattr("sys.stdin", FakeStdin(""))
+    assert main(["-s", _scope(tmp_path)]) == 2
+    assert "no target" in capsys.readouterr().err
+
+
+def test_help_lists_examples(capsys):
+    import pytest
+
+    with pytest.raises(SystemExit):
+        main(["-h"])
+    out = capsys.readouterr().out
+    assert "cat urls.txt | downsync" in out and "downsync demo" in out
+
+
+def test_verdict_lines_and_colour_switch():
+    from downsync.engine import Attempt, Report, Result, differentials
+    from downsync.ui import Painter, verdict_line
+
+    rep = Report("https://x.example/", "s", protocols={"h2": "ok", "h3": "ok"})
+    rep.results = [
+        Result("te-header", "h2", "rejected"),
+        Result("te-header", "h3", "desync", attempts=[Attempt("200 in 0.01s", "504 in 4.0s")]),
+    ]
+    rep.differentials = differentials(rep.results)
+    plain = verdict_line(Painter(False), rep)
+    assert plain == "[VULN] https://x.example/  h3: te-header  (h2 blocks them)"
+    assert "\033[" in verdict_line(Painter(True), rep)
+
+    safe = Report("https://y.example/", "s", protocols={"h1": "ok", "h2": "ok", "h3": "unavailable (timeout)"})
+    safe.results = [Result("te-header", "h2", "rejected")]
+    assert verdict_line(Painter(False), safe).startswith("[SAFE] https://y.example/  h1/h2 checked")
+
+    unsure = Report("https://z.example/", "s", protocols={"h2": "ok"})
+    unsure.results = [Result("te-header", "h2", "inconclusive")]
+    assert verdict_line(Painter(False), unsure).startswith("[CHECK]")
+
+
+def test_demo_command_end_to_end(capsys):
+    from conftest import free_port
+
+    rc = main(
+        [
+            "demo",
+            "--port",
+            str(free_port()),
+            "--backend-port",
+            str(free_port()),
+            "-p",
+            "h2,h3",
+            "--probes",
+            "te-header",
+            "--no-color",
+            "-t",
+            "6",
+        ]
+    )
+    out = capsys.readouterr().out
+    assert rc == 3
+    assert "[VULN] https://127.0.0.1:" in out and "h3: te-header" in out and "(h2 blocks them)" in out

@@ -1,0 +1,39 @@
+downsync 0.1.0  target https://127.0.0.1:8443/
+scope: lab (127.0.0.1 only) (in scope via '127.0.0.1')
+protocols: h1 ok (200 in 0.01s), h2 ok (200 in 0.01s), h3 ok (200 in 0.01s)
+
+probe        h1              h2              h3
+cl-mismatch                  rejected        DESYNC
+cl-split                     rejected        DESYNC
+te-header                    rejected        DESYNC
+te-upper                     rejected        DESYNC
+te-space                     rejected        DESYNC
+crlf-value                   rejected        DESYNC
+crlf-name                    rejected        DESYNC
+crlf-path                    rejected        DESYNC
+te-trailer                   rejected        DESYNC
+cl-trailer                   clean           DESYNC
+h1-cl-te     rejected
+h1-te-cl     rejected
+
+10 desync signal(s):
+  [h3] cl-mismatch: valid 200 in 0.01s / invalid 504 in 4.01s (2/2 runs agree)
+  [h3] cl-split: valid 200 in 0.01s / invalid 504 in 4.01s (2/2 runs agree)
+  [h3] te-header: valid 200 in 0.01s / invalid 504 in 4.01s (2/2 runs agree)
+  [h3] te-upper: valid 200 in 0.01s / invalid 504 in 4.01s (2/2 runs agree)
+  [h3] te-space: valid 200 in 0.01s / invalid 504 in 4.01s (2/2 runs agree)
+  [h3] crlf-value: valid 200 in 0.01s / invalid 504 in 4.01s (2/2 runs agree)
+  [h3] crlf-name: valid 200 in 0.01s / invalid 504 in 4.01s (2/2 runs agree)
+  [h3] crlf-path: valid 200 in 0.01s / invalid 504 in 4.01s (2/2 runs agree)
+  [h3] te-trailer: valid 200 in 0.01s / invalid 504 in 4.02s (2/2 runs agree)
+  [h3] cl-trailer: valid 200 in 0.01s / invalid 504 in 4.01s (2/2 runs agree)
+  differential cl-mismatch: h2 rejected, h3 desync -> the h3 path skips a check the others make
+  differential cl-split: h2 rejected, h3 desync -> the h3 path skips a check the others make
+  differential te-header: h2 rejected, h3 desync -> the h3 path skips a check the others make
+  differential te-upper: h2 rejected, h3 desync -> the h3 path skips a check the others make
+  differential te-space: h2 rejected, h3 desync -> the h3 path skips a check the others make
+  differential crlf-value: h2 rejected, h3 desync -> the h3 path skips a check the others make
+  differential crlf-name: h2 rejected, h3 desync -> the h3 path skips a check the others make
+  differential crlf-path: h2 rejected, h3 desync -> the h3 path skips a check the others make
+  differential te-trailer: h2 rejected, h3 desync -> the h3 path skips a check the others make
+  differential cl-trailer: h2 clean, h3 desync -> the h3 path skips a check the others make

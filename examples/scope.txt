@@ -1,0 +1,6 @@
+# One entry per line. Everything not listed is out of scope.
+*.target.example          # subdomains (not the apex)
+target.example            # the apex, listed on its own
+198.51.100.0/24           # a CIDR
+!admin.target.example     # "!" excludes, and wins over includes
+# Private, loopback and link-local addresses are refused unless you list them yourself.

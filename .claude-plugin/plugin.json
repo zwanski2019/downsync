@@ -1,0 +1,12 @@
+{
+  "name": "downsync",
+  "version": "0.1.0",
+  "description": "Request smuggling scanner for HTTP/1.1, HTTP/2 and HTTP/3 with a scope guard (MCP server + hunting skill).",
+  "author": {
+    "name": "Mohamed Zwanski",
+    "url": "https://github.com/zwanski2019"
+  },
+  "homepage": "https://github.com/zwanski2019/downsync",
+  "license": "MIT",
+  "keywords": ["request-smuggling", "http3", "bug-bounty", "security"]
+}

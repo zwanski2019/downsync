@@ -1,0 +1,33 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
+  "name": "io.github.zwanski2019/downsync",
+  "description": "Request smuggling scanner: same desync probes over HTTP/1.1, HTTP/2 and HTTP/3, scope-guarded.",
+  "repository": {
+    "url": "https://github.com/zwanski2019/downsync",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "downsync",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "DOWNSYNC_SCOPE",
+          "description": "Path to a scope file (hosts, *.wildcards, CIDRs; ! excludes)",
+          "isRequired": false
+        }
+      ]
+    }
+  ]
+}

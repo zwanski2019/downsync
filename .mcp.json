@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "downsync": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/zwanski2019/downsync",
+        "downsync",
+        "mcp"
+      ]
+    }
+  }
+}

@@ -1,0 +1,21 @@
+downsync 0.1.0  target https://127.0.0.1:9443/
+scope: lab-scope.txt (in scope via '127.0.0.1')
+protocols: h1 ok (200 in 0.01s), h2 ok (200 in 0.01s), h3 ok (200 in 0.01s)
+
+probe        h1              h2              h3
+cl-mismatch                  rejected        rejected
+cl-split                     rejected        rejected
+te-header                    clean           clean
+te-upper                     rejected        rejected
+te-space                     rejected        rejected
+crlf-value                   rejected        rejected
+crlf-name                    rejected        rejected
+crlf-path                    rejected        rejected
+te-trailer                   rejected        clean
+cl-trailer                   rejected        clean
+h1-cl-te     rejected
+h1-te-cl     rejected
+
+no desync signals.
+  differential te-trailer: h2 rejected, h3 clean
+  differential cl-trailer: h2 rejected, h3 clean

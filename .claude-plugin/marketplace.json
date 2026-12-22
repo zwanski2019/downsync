@@ -1,0 +1,11 @@
+{
+  "name": "downsync",
+  "owner": { "name": "Mohamed Zwanski", "url": "https://github.com/zwanski2019" },
+  "plugins": [
+    {
+      "name": "downsync",
+      "source": "./",
+      "description": "Protocol-differential request smuggling scanner (MCP server + hunting skill)."
+    }
+  ]
+}
